@@ -1,0 +1,111 @@
+#include <SPI.h>
+#include <MFRC522.h>
+
+#define RST_PIN 9
+#define SS_PIN 10
+#define BUZZER_PIN 8
+
+MFRC522 mfrc522(SS_PIN, RST_PIN);
+
+// Product mapping with fixed Tag UIDs
+struct Product {
+  String uid;
+  String name;
+  float price;
+};
+
+Product products[] = {
+  {"BD D6 25 21", "Gold Winner 1L", 85.00},
+  {"2D D9 0F 05", "Hamum Shop 100g", 45.00},
+  {"9D 99 0A 02", "Aachi Masala 250g", 65.00},
+  {"25 AB 12 C8", "1 KG Sugar", 50.00}
+};
+
+int numProducts = 4;
+String lastDetectedUID = "";
+unsigned long lastDetectionTime = 0;
+const unsigned long detectionDelay = 2000; // 2 seconds delay to avoid multiple reads
+
+void setup() {
+  Serial.begin(9600);
+  SPI.begin();
+  mfrc522.PCD_Init();
+  pinMode(BUZZER_PIN, OUTPUT);
+  digitalWrite(BUZZER_PIN, LOW);
+  
+  Serial.println("READY"); // Signal that Arduino is ready
+  delay(1000);
+}
+
+void loop() {
+  if (mfrc522.PICC_IsNewCardPresent() && mfrc522.PICC_ReadCardSerial()) {
+    String uid = getUID();
+    
+    // Check if same card was detected recently
+    if (uid != lastDetectedUID || (millis() - lastDetectionTime) > detectionDelay) {
+      int productIndex = findProductByUID(uid);
+      
+      if (productIndex != -1) {
+        // Product found
+        lastDetectedUID = uid;
+        lastDetectionTime = millis();
+        
+        // Activate buzzer for 0.5 seconds
+        digitalWrite(BUZZER_PIN, HIGH);
+        delay(500);
+        digitalWrite(BUZZER_PIN, LOW);
+        
+        // Send product info with RFID tag to Python
+        Serial.print("PRODUCT:");
+        Serial.print(uid);  // Send RFID tag
+        Serial.print(",");
+        Serial.print(products[productIndex].name);
+        Serial.print(",");
+        Serial.print(products[productIndex].price);
+        Serial.println(";");
+        
+        // Print debug info to Serial Monitor
+        Serial.print("DEBUG: Added/Removed product - UID: ");
+        Serial.print(uid);
+        Serial.print(", Name: ");
+        Serial.println(products[productIndex].name);
+        
+      } else {
+        // Unknown product
+        Serial.print("UNKNOWN:");
+        Serial.print(uid);
+        Serial.println(";");
+        
+        Serial.print("DEBUG: Unknown product detected - UID: ");
+        Serial.println(uid);
+      }
+    }
+    
+    mfrc522.PICC_HaltA();
+    mfrc522.PCD_StopCrypto1();
+  }
+}
+
+String getUID() {
+  String uid = "";
+  for (byte i = 0; i < mfrc522.uid.size; i++) {
+    if (mfrc522.uid.uidByte[i] < 0x10) {
+      uid += "0";
+    }
+    uid += String(mfrc522.uid.uidByte[i], HEX);
+    if (i < mfrc522.uid.size - 1) {
+      uid += " ";
+    }
+  }
+  uid.toUpperCase();
+  return uid;
+}
+
+int findProductByUID(String uid) {
+  for (int i = 0; i < numProducts; i++) {
+    if (products[i].uid == uid) {
+      return i;
+    }
+  }
+  return -1;
+}
